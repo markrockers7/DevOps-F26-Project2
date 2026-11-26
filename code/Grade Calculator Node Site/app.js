@@ -1,9 +1,10 @@
 /*
  * AI DISCLOSURE: Parts of this file were generated with the assistance of an AI tool
  * (Claude Opus 5.5 by Anthropic): the '/' redirect route and everything in the
- * "Course Grade Calculator" section (queries, queryAll/runQuery, buildCourse, and the
- * /courses and /api/delete_course routes) and the "Create Course" section (form reading,
- * validation, insert, and the /courses/create routes). The rest is the original starter code.
+ * "Course Grade Calculator" section (queries, queryAll/runQuery, buildSubsection/buildCourse,
+ * and the /courses and /api/delete_course routes), the "Create Course" section (form reading,
+ * validation, insert, and the /courses/create routes), and the "Add Grade" section (page data,
+ * grade validation, and the /courses/:courseId/grades routes). The rest is the original starter code.
  */
 
 //Setup sqlite to manage db connection/query
@@ -71,18 +72,20 @@ const runQuery = (db, sql, params) => new Promise((resolve, reject) => {
 	db.run(sql, params, function(err) { err ? reject(err) : resolve(this); });
 });
 
+//Define function to turn a subsection row and its grade rows into a Subsection model
+const buildSubsection = (subsectionRow, gradeRows) => {
+	const subsection = new Subsection(subsectionRow.name, subsectionRow.weight, subsectionRow.max_grade_count, subsectionRow.dropped_grade_count);
+	gradeRows.forEach((gradeRow) => subsection.addGrade(new Grade(gradeRow.name, gradeRow.max_score, gradeRow.score)));
+	return subsection;
+};
+
 //Define function to load a course row's subsections and grades into a Course model (which calculates the grades)
 const buildCourse = async (db, courseRow) => {
 	const subsectionRows = await queryAll(db, fetchSubsectionsQuery, [courseRow.id]);
 	const gradeRows = await queryAll(db, fetchCourseGradesQuery, [courseRow.id]);
 
-	const subsections = subsectionRows.map((row) => {
-		const subsection = new Subsection(row.name, row.weight, row.max_grade_count, row.dropped_grade_count);
-		gradeRows
-			.filter((gradeRow) => gradeRow.subsection_id === row.id)
-			.forEach((gradeRow) => subsection.addGrade(new Grade(gradeRow.name, gradeRow.max_score, gradeRow.score)));
-		return subsection;
-	});
+	const subsections = subsectionRows.map((row) =>
+		buildSubsection(row, gradeRows.filter((gradeRow) => gradeRow.subsection_id === row.id)));
 
 	return new Course(courseRow.name, courseRow.course_id, courseRow.semester, subsections);
 };
@@ -321,6 +324,142 @@ app.post('/courses/create', async function(req, res) {
 		}
 		const newCourseId = await insertCourse(db, form);
 		res.redirect('/courses?courseId=' + newCourseId);
+	} catch (err) {
+		console.log(err);
+		res.render('page/error');
+	} finally {
+		closeDB(db);
+	}
+});
+
+//---------------- Add Grade (AI-generated) ----------------
+const MAX_GRADE_NAME_LENGTH = 50;
+const MAX_POINTS = 10000;
+
+const fetchCourseQuery = 'SELECT id, name, course_id, semester FROM course WHERE id = ?';
+const insertGradeQuery = 'INSERT INTO grade (subsection_id, name, max_score, score) VALUES (?, ?, ?, ?)';
+// The subquery makes sure the grade belongs to this course, so a changed id can't delete another course's grade
+const deleteGradeQuery = 'DELETE FROM grade WHERE id = ? AND subsection_id IN (SELECT id FROM subsection WHERE course_id = ?)';
+
+//Returns the number for a string like "8", "8.5", or "8.75" (0 or more, up to 2 decimal places), or null for anything else
+const parsePoints = (value) => (/^\d+(\.\d{1,2})?$/.test(value) ? Number(value) : null);
+const emptyGrade = () => ({name: '', maxPoints: '', actualPoints: ''});
+const gradePageUrl = (courseId, subsectionId) => `/courses/${courseId}/grades` + (subsectionId ? `?subsectionId=${subsectionId}` : '');
+
+//Define function to load everything the add grade page shows - returns null if the course doesn't exist
+const loadGradePageData = async (db, courseId, subsectionId) => {
+	const courseRows = await queryAll(db, fetchCourseQuery, [courseId]);
+	if (courseRows.length === 0) {
+		return null;
+	}
+	const subsectionRows = await queryAll(db, fetchSubsectionsQuery, [courseId]);
+	const gradeRows = await queryAll(db, fetchCourseGradesQuery, [courseId]);
+
+	// Each subsection row gets its own grade rows attached
+	const subsections = subsectionRows.map((row) => ({...row, grades: gradeRows.filter((gradeRow) => gradeRow.subsection_id === row.id)}));
+	const selectedSubsection = subsections.find((subsection) => subsection.id === subsectionId) || null;
+	return {course: courseRows[0], subsections: subsections, selectedSubsection: selectedSubsection};
+};
+
+//Define function to validate a new grade for the selected subsection - returns every error found
+const validateGrade = (grade, subsection) => {
+	const errors = [];
+	const maxPoints = parseWholeNumber(grade.maxPoints);
+	const actualPoints = parsePoints(grade.actualPoints);
+	const isMaxPointsValid = maxPoints !== null && maxPoints >= 1 && maxPoints <= MAX_POINTS;
+
+	if (subsection === null) {
+		errors.push('Select a subsection to add the grade to.');
+	} else if (subsection.max_grade_count > 0 && subsection.grades.length >= subsection.max_grade_count) {
+		const gradeWord = subsection.max_grade_count === 1 ? 'grade' : 'grades';
+		errors.push(`${subsection.name} already has its maximum of ${subsection.max_grade_count} ${gradeWord}. Delete one to add another.`);
+	}
+
+	if (grade.name === '') {
+		errors.push('Grade Name is required.');
+	} else if (grade.name.length > MAX_GRADE_NAME_LENGTH) {
+		errors.push(`Grade Name must be ${MAX_GRADE_NAME_LENGTH} characters or fewer.`);
+	} else if (subsection !== null && subsection.grades.some((other) => other.name.toLowerCase() === grade.name.toLowerCase())) {
+		errors.push(`${subsection.name} already has a grade named "${grade.name}".`);
+	}
+
+	if (!isMaxPointsValid) {
+		errors.push(`Max Points must be a whole number from 1 to ${MAX_POINTS}.`);
+	}
+	if (actualPoints === null) {
+		errors.push('Actual Points must be a number 0 or greater, with up to 2 decimal places.');
+	} else if (isMaxPointsValid && actualPoints > maxPoints) {
+		errors.push(`Actual Points (${actualPoints}) cannot be more than Max Points (${maxPoints}).`);
+	}
+
+	// Final check: build the real Subsection (with its saved grades) and add the new Grade to it.
+	// Grade checks the name and points, and Subsection.addGrade checks the max grade count.
+	if (errors.length === 0) {
+		try {
+			buildSubsection(subsection, subsection.grades).addGrade(new Grade(grade.name, maxPoints, actualPoints));
+		} catch (err) {
+			errors.push(err.message);
+		}
+	}
+	return errors;
+};
+
+const renderAddGrade = (res, data, grade, errors) => {
+	res.render('page/AddGradeWindow', {course: data.course, subsections: data.subsections,
+		selectedSubsection: data.selectedSubsection, grade: grade, errors: errors});
+};
+
+// route to add grade page (?subsectionId=X selects a subsection)
+app.get('/courses/:courseId/grades', async function(req, res) {
+	const db = gradesDB.connectToDB();
+
+	try {
+		const data = await loadGradePageData(db, Number(req.params.courseId), Number(req.query.subsectionId));
+		if (data === null) {
+			return res.redirect('/courses');
+		}
+		renderAddGrade(res, data, emptyGrade(), []);
+	} catch (err) {
+		console.log(err);
+		res.render('page/error');
+	} finally {
+		closeDB(db);
+	}
+});
+
+// route for the add grade page's buttons (action = addGrade or deleteGrade); both save right away
+app.post('/courses/:courseId/grades', async function(req, res) {
+	const courseId = Number(req.params.courseId);
+	const subsectionId = Number(req.body.subsectionId);
+	const grade = {
+		name: toTrimmedString(req.body.gradeName),
+		maxPoints: toTrimmedString(req.body.maxPoints),
+		actualPoints: toTrimmedString(req.body.actualPoints)
+	};
+	const db = gradesDB.connectToDB();
+
+	try {
+		const data = await loadGradePageData(db, courseId, subsectionId);
+		if (data === null) {
+			return res.redirect('/courses');
+		}
+
+		if (req.body.action === 'deleteGrade') {
+			const gradeId = parseWholeNumber(toTrimmedString(req.body.selectedGrade));
+			const result = gradeId === null ? null : await runQuery(db, deleteGradeQuery, [gradeId, courseId]);
+			if (result === null || result.changes === 0) {
+				return renderAddGrade(res, data, emptyGrade(), ['Select a grade to delete.']);
+			}
+			return res.redirect(gradePageUrl(courseId, subsectionId));
+		}
+
+		// action === 'addGrade' (also what pressing Enter in a grade field does)
+		const errors = validateGrade(grade, data.selectedSubsection);
+		if (errors.length > 0) {
+			return renderAddGrade(res, data, grade, errors);
+		}
+		await runQuery(db, insertGradeQuery, [data.selectedSubsection.id, grade.name, Number(grade.maxPoints), Number(grade.actualPoints)]);
+		res.redirect(gradePageUrl(courseId, subsectionId));
 	} catch (err) {
 		console.log(err);
 		res.render('page/error');
