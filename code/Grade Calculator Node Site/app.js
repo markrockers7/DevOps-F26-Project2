@@ -1,9 +1,12 @@
+/*
+ * AI DISCLOSURE: Parts of this file were generated with the assistance of an AI tool
+ * (Claude Opus 5.5 by Anthropic): the '/' redirect route and everything in the
+ * "Course Grade Calculator" section (queries, queryAll/runQuery, buildCourse, and the
+ * /courses and /api/delete_course routes). The rest is the original starter code.
+ */
+
 //Setup sqlite to manage db connection/query
 const sqlite3 = require('sqlite3').verbose();
-
-//Define basic SQL query to fetch all TODO items
-const fetchTodoQuery = 'SELECT * FROM TODO';
-const insertTodoQuery = 'INSERT INTO TODO (Name, Description, Priority) VALUES (?, ?, ?)';
 
 //Define function to connect to DB
 const connectToDB = function() {
@@ -28,50 +31,6 @@ const closeDB = function(db) {
 	});
 }
 
-//Define function to insert into DB - promise supports synchronous resolution
-const insertTodo = async (db, sql, params) => {
-	return new Promise((resolve, reject) => {
-		db.run(sql, params, function(err) {
-			if (err) {
-			  reject(err);
-			}
-			console.log('Inserted TODO Item with the following information.');
-			console.log('name:', params[0]);
-			console.log('description:', params[1]);
-			console.log('priority:', params[2]);
-			console.log('---');
-			resolve();
-		});
-    });
-};
-
-
-//Define function to retrieve all TODO items in db - promise supports synchronous resolution
-const fetchAll = async (db, sql, params) => {
-  return new Promise((resolve, reject) => {
-    db.all(sql, params, (err, rows) => {
-		if (err) { 
-			reject(err);
-		}
-
-		todoList = []
-	  
-		// using forEach function: Loop through rows if needed
-		rows.forEach((row) => {
-			todoList.push({name:row.Name, description:row.Description, priority:row.Priority})
-		});
-			  
-		// using for loop: Loop through todoList to verify items in todoList going to index
-		console.log("Retrieved the following TODO Items")
-		for (const todoItem of todoList) {
-			console.log(todoItem.name, todoItem.description, todoItem.priority)
-		}
-		console.log("---")
-		
-		resolve(todoList);
-    });
-  });
-};
 
 //setup express to handle routing and rendering
 var express = require('express');
@@ -85,15 +44,57 @@ app.use(bodyParser.urlencoded({ extended: true }));
 //setup static public directory (to link images from view pages)
 app.use(express.static('public'))
 
-// route to index page
-app.get('/', async function(req, res) {
-	
-	console.log("Running fetch")
-	const db = new connectToDB();
-	
+// route to index page - launches to the course selection page (AI-generated)
+app.get('/', function(req, res) {
+	res.redirect('/courses');
+});
+
+
+//---------------- Course Grade Calculator (AI-generated) ----------------
+const gradesDB = require('./database/db');
+const Course = require('./model/Course');
+const Subsection = require('./model/Subsection');
+const Grade = require('./model/Grade');
+
+const fetchCoursesQuery = 'SELECT id, name, course_id, semester FROM course ORDER BY name';
+const fetchSubsectionsQuery = 'SELECT * FROM subsection WHERE course_id = ?';
+const fetchCourseGradesQuery = 'SELECT g.* FROM grade g JOIN subsection s ON g.subsection_id = s.id WHERE s.course_id = ?';
+const deleteCourseQuery = 'DELETE FROM course WHERE id = ?';
+
+//Define generic promise wrappers for reading rows / running a statement
+const queryAll = (db, sql, params) => new Promise((resolve, reject) => {
+	db.all(sql, params, (err, rows) => err ? reject(err) : resolve(rows));
+});
+const runQuery = (db, sql, params) => new Promise((resolve, reject) => {
+	db.run(sql, params, (err) => err ? reject(err) : resolve());
+});
+
+//Define function to load a course row's subsections and grades into a Course model (which calculates the grades)
+const buildCourse = async (db, courseRow) => {
+	const subsectionRows = await queryAll(db, fetchSubsectionsQuery, [courseRow.id]);
+	const gradeRows = await queryAll(db, fetchCourseGradesQuery, [courseRow.id]);
+
+	const subsections = subsectionRows.map((row) => {
+		const subsection = new Subsection(row.name, row.weight, row.max_grade_count, row.dropped_grade_count);
+		gradeRows
+			.filter((gradeRow) => gradeRow.subsection_id === row.id)
+			.forEach((gradeRow) => subsection.addGrade(new Grade(gradeRow.name, gradeRow.max_score, gradeRow.score)));
+		return subsection;
+	});
+
+	return new Course(courseRow.name, courseRow.course_id, courseRow.semester, subsections);
+};
+
+// route to course selection page (?courseId=X selects a course)
+app.get('/courses', async function(req, res) {
+	const db = gradesDB.connectToDB();
+
 	try {
-		const todoList = await fetchAll(db, fetchTodoQuery);
-		res.render('page/index', {data: todoList});
+		const courses = await queryAll(db, fetchCoursesQuery, []);
+		const selectedId = Number(req.query.courseId);
+		const selectedRow = courses.find((course) => course.id === selectedId);
+		const selectedCourse = selectedRow ? await buildCourse(db, selectedRow) : null;
+		res.render('page/CourseSelectionWindow', {courses: courses, selectedId: selectedId, selectedCourse: selectedCourse});
 	} catch (err) {
 		console.log(err);
 		res.render('page/error');
@@ -102,20 +103,13 @@ app.get('/', async function(req, res) {
 	}
 });
 
-// route to api call for checking a phone number
-app.post('/api/add_todo', async function(req, res) {
-	//setup params for query from form elements
-	var name = req.body.name;
-	var description = req.body.description;
-	var priority = req.body.priority;
-	const params = [name, description, priority]
-	
-	const db = new connectToDB();
-	
+// route to api call for deleting a course (subsections and grades cascade)
+app.post('/api/delete_course', async function(req, res) {
+	const db = gradesDB.connectToDB();
+
 	try {
-		await insertTodo(db, insertTodoQuery, params);
-		const todoList = await fetchAll(db, fetchTodoQuery);
-		res.render('page/index', {data: todoList});
+		await runQuery(db, deleteCourseQuery, [req.body.courseId]);
+		res.redirect('/courses');
 	} catch (err) {
 		console.log(err);
 		res.render('page/error');
