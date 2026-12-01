@@ -1,0 +1,87 @@
+<%#
+  AI DISCLOSURE: This page was generated with the assistance of an AI tool (Claude Opus 5.5 by Anthropic).
+  It is a web version of the JavaFX CourseSelectionWindow.fxml, styled after the starter index.ejs page.
+-%>
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>Course Grade Calculator</title>
+    <meta name="description" content="Course Grade Calculator for Comp 4420">
+    <meta name="author" content="Comp 4420">
+    <!-- Bootstrap CSS Reset -->
+    <link href="https://stackpath.bootstrapcdn.com/bootstrap/4.2.1/css/bootstrap.min.css" rel="stylesheet">
+</head>
+<body>
+ <!-- Content -->
+    <div class="container mt-4">
+        <div class="row">
+            <!-- Left side: course list + buttons (courseListView, inputGradesButton, createCourseButton, deleteCourseButton) -->
+            <div class="col-md-4">
+                <h4>Courses</h4>
+                <div class="list-group mb-2">
+                <!-- Loop through the courses passed from app.js; clicking one reloads the page with it selected -->
+                <% courses.forEach(function(course) { %>
+                    <a href="/courses?courseId=<%= course.id %>"
+                       class="list-group-item list-group-item-action <%= course.id === selectedId ? 'active' : '' %>">
+                        <%= course.name %> (<%= course.course_id %>) - <%= course.semester %>
+                    </a>
+                <% }); %>
+                </div>
+
+                <a href="/courses/<%= selectedId %>/grades"
+                   class="btn btn-primary btn-block <%= selectedCourse ? '' : 'disabled' %>">Input Grades</a>
+
+                <div class="d-flex mt-2">
+                    <a href="/courses/create" class="btn btn-secondary btn-sm flex-fill mr-1">Create Course</a>
+                    <form action="/api/delete_course" method="POST" class="flex-fill ml-1"
+                          onsubmit="return confirm('Delete this course and all of its grades?');">
+                        <input type="hidden" name="courseId" value="<%= selectedId %>">
+                        <button type="submit" class="btn btn-danger btn-sm btn-block" <%= selectedCourse ? '' : 'disabled' %>>Delete Course</button>
+                    </form>
+                </div>
+            </div>
+
+            <!-- Right side: course information table + grade label (courseInfoTableView, courseGradeResultLabel) -->
+            <div class="col-md-8">
+                <h4 class="text-center">Course Information</h4>
+                <table class="table table-bordered table-sm">
+                    <thead>
+                        <tr>
+                            <th>Name</th>
+                            <th>Average</th>
+                            <th>End Grade</th>
+                            <th>Assignments</th>
+                            <th>Weight</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                    <% if (selectedCourse) { %>
+                        <!-- One row per subsection of the selected course -->
+                        <% selectedCourse.subsections.forEach(function(subsection) { %>
+                        <tr>
+                            <td><%= subsection.name %></td>
+                            <td><%= subsection.averageGrade.toFixed(2) %>%</td>
+                            <td><%= subsection.endGrade.toFixed(2) %>%</td>
+                            <td><%= subsection.gradeCount %><% if (subsection.maxGradeCount > 0) { %> / <%= subsection.maxGradeCount %><% } %></td>
+                            <td><%= subsection.weight %>%</td>
+                        </tr>
+                        <% }); %>
+                    <% } %>
+                    </tbody>
+                </table>
+
+                <p class="text-center font-weight-bold">
+                <% if (selectedCourse) { %>
+                    Current Grade: <%= selectedCourse.weightedAverageGrade.toFixed(2) %>%
+                    &nbsp;|&nbsp;
+                    End Grade: <%= selectedCourse.weightedEndGrade.toFixed(2) %>%
+                <% } else { %>
+                    Select a course to see its grade
+                <% } %>
+                </p>
+            </div>
+        </div>
+    </div>
+</body>
+</html>
