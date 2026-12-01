@@ -1,0 +1,106 @@
+<%#
+  AI DISCLOSURE: This page was generated with the assistance of an AI tool (Claude Opus 5.5 by Anthropic).
+  It is a web version of the JavaFX CreateCourseWindow.fxml, styled after the starter index.ejs page.
+  The whole page is one form: every button posts all fields (including the pending subsections, kept in
+  hidden inputs) to /courses/create, and app.js validates and re-renders it.
+-%>
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>Create Course</title>
+    <meta name="description" content="Course Grade Calculator for Comp 4420">
+    <meta name="author" content="Comp 4420">
+    <!-- Bootstrap CSS Reset -->
+    <link href="https://stackpath.bootstrapcdn.com/bootstrap/4.2.1/css/bootstrap.min.css" rel="stylesheet">
+</head>
+<body>
+ <!-- Content -->
+    <div class="container mt-4">
+        <!-- backButton: leaves without saving -->
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <h3>Create Course</h3>
+            <a href="/courses" class="btn btn-outline-secondary btn-sm">Back</a>
+        </div>
+
+        <!-- errorLabel: lists every problem at once -->
+        <% if (errors.length > 0) { %>
+        <div class="alert alert-danger">
+            <strong>Please fix the following:</strong>
+            <ul class="mb-0">
+            <% errors.forEach(function(error) { %>
+                <li><%= error %></li>
+            <% }); %>
+            </ul>
+        </div>
+        <% } %>
+
+        <form action="/courses/create" method="POST">
+            <div class="row">
+                <!-- Left: course fields (courseNameTextField, courseIDTextField, semesterTextField, addCourseButton) -->
+                <div class="col-md-4">
+                    <div class="form-group">
+                        <label for="courseName">Course Name:</label>
+                        <input type="text" class="form-control" id="courseName" name="courseName" value="<%= form.course.name %>">
+                    </div>
+                    <div class="form-group">
+                        <label for="courseId">Course ID:</label>
+                        <input type="text" class="form-control" id="courseId" name="courseId" value="<%= form.course.courseId %>" placeholder="e.g. CS4420">
+                    </div>
+                    <div class="form-group">
+                        <label for="semester">Semester:</label>
+                        <input type="text" class="form-control" id="semester" name="semester" value="<%= form.course.semester %>" placeholder="e.g. Fall 2026">
+                    </div>
+                    <button type="submit" name="action" value="addCourse" class="btn btn-primary">Add Course</button>
+                </div>
+
+                <!-- Middle: pending subsections (subsectionsListView, deleteSubsectionButton) -->
+                <div class="col-md-4">
+                    <h5 class="text-center">Subsections</h5>
+                    <div class="list-group mb-2">
+                    <% form.subsections.forEach(function(subsection, index) { %>
+                        <label class="list-group-item mb-0">
+                            <input type="radio" name="selectedSubsection" value="<%= index %>">
+                            <%= subsection.name %> (Weight: <%= subsection.weight %>%)
+                            <small class="d-block text-muted">
+                                Max grades: <%= subsection.maxGrades === '0' ? 'no limit' : subsection.maxGrades %>,
+                                dropped: <%= subsection.droppedGrades %>
+                            </small>
+                            <!-- Pending subsection carried to the next request -->
+                            <input type="hidden" name="subsectionNames[]" value="<%= subsection.name %>">
+                            <input type="hidden" name="subsectionWeights[]" value="<%= subsection.weight %>">
+                            <input type="hidden" name="subsectionMaxGrades[]" value="<%= subsection.maxGrades %>">
+                            <input type="hidden" name="subsectionDroppedGrades[]" value="<%= subsection.droppedGrades %>">
+                        </label>
+                    <% }); %>
+                    </div>
+                    <p class="text-center <%= totalWeight === 100 ? 'text-success' : 'text-muted' %>">Total weight: <%= totalWeight %>% / 100%</p>
+                    <button type="submit" name="action" value="deleteSubsection" class="btn btn-outline-danger btn-block">Delete Subsection</button>
+                </div>
+
+                <!-- Right: new subsection fields (subsectionNameTextField, subsectionWeightTextField,
+                     maxGradesTextField, droppedGradesTextField, addSubsectionButton) -->
+                <div class="col-md-4">
+                    <div class="form-group">
+                        <label for="subsectionName">Subsection Name:</label>
+                        <input type="text" class="form-control" id="subsectionName" name="subsectionName" value="<%= form.newSubsection.name %>">
+                    </div>
+                    <div class="form-group">
+                        <label for="subsectionWeight">Subsection Weight (%):</label>
+                        <input type="text" inputmode="numeric" class="form-control" id="subsectionWeight" name="subsectionWeight" value="<%= form.newSubsection.weight %>" placeholder="0 - 100">
+                    </div>
+                    <div class="form-group">
+                        <label for="maxGrades">Max Grades:</label>
+                        <input type="text" inputmode="numeric" class="form-control" id="maxGrades" name="maxGrades" value="<%= form.newSubsection.maxGrades %>" placeholder="0 = no limit">
+                    </div>
+                    <div class="form-group">
+                        <label for="droppedGrades">Dropped Grades:</label>
+                        <input type="text" inputmode="numeric" class="form-control" id="droppedGrades" name="droppedGrades" value="<%= form.newSubsection.droppedGrades %>" placeholder="0 = none">
+                    </div>
+                    <button type="submit" name="action" value="addSubsection" class="btn btn-secondary">Add Subsection</button>
+                </div>
+            </div>
+        </form>
+    </div>
+</body>
+</html>

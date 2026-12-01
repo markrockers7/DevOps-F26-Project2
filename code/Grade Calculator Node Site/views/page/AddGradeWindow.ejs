@@ -1,0 +1,103 @@
+<%#
+  AI DISCLOSURE: This page was generated with the assistance of an AI tool (Claude Opus 5.5 by Anthropic).
+  It is a web version of the JavaFX AddGradeWindow.fxml, styled after the starter index.ejs page.
+  The selected subsection is kept in the URL (?subsectionId=X). Add and Delete are separate forms that both
+  post to /courses/<id>/grades, and app.js validates, saves to the database, and reloads the page.
+-%>
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>Add Grades</title>
+    <meta name="description" content="Course Grade Calculator for Comp 4420">
+    <meta name="author" content="Comp 4420">
+    <!-- Bootstrap CSS Reset -->
+    <link href="https://stackpath.bootstrapcdn.com/bootstrap/4.2.1/css/bootstrap.min.css" rel="stylesheet">
+</head>
+<body>
+ <!-- Content -->
+    <div class="container mt-4">
+        <!-- backButton: returns to the course selection page with this course selected -->
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <h3>Add Grades: <%= course.name %> (<%= course.course_id %>) - <%= course.semester %></h3>
+            <a href="/courses?courseId=<%= course.id %>" class="btn btn-outline-secondary btn-sm">Back</a>
+        </div>
+
+        <!-- errorLabel: lists every problem at once -->
+        <% if (errors.length > 0) { %>
+        <div class="alert alert-danger">
+            <strong>Please fix the following:</strong>
+            <ul class="mb-0">
+            <% errors.forEach(function(error) { %>
+                <li><%= error %></li>
+            <% }); %>
+            </ul>
+        </div>
+        <% } %>
+
+        <div class="row">
+            <!-- Left: courseSubsectionListView - clicking a subsection reloads the page with it selected -->
+            <div class="col-md-4">
+                <h5 class="text-center">Course Subsections</h5>
+                <div class="list-group mb-2">
+                <% subsections.forEach(function(subsection) { %>
+                    <a href="/courses/<%= course.id %>/grades?subsectionId=<%= subsection.id %>"
+                       class="list-group-item list-group-item-action <%= selectedSubsection && subsection.id === selectedSubsection.id ? 'active' : '' %>">
+                        <%= subsection.name %> (Weight: <%= subsection.weight %>%)
+                        <small class="d-block">
+                            <%= subsection.grades.length %><%= subsection.max_grade_count > 0 ? ' / ' + subsection.max_grade_count : '' %> grades<%= subsection.max_grade_count > 0 ? '' : ' (no limit)' %>,
+                            dropped: <%= subsection.dropped_grade_count %>
+                        </small>
+                    </a>
+                <% }); %>
+                </div>
+            </div>
+
+            <!-- Middle: subsectionGradesListView + deleteGradeButton -->
+            <div class="col-md-4">
+                <h5 class="text-center">Subsection Grades</h5>
+                <form action="/courses/<%= course.id %>/grades" method="POST">
+                    <input type="hidden" name="subsectionId" value="<%= selectedSubsection ? selectedSubsection.id : '' %>">
+                    <div class="list-group mb-2">
+                    <% if (!selectedSubsection) { %>
+                        <div class="list-group-item text-muted">Select a subsection to see its grades.</div>
+                    <% } else if (selectedSubsection.grades.length === 0) { %>
+                        <div class="list-group-item text-muted">No grades yet.</div>
+                    <% } else { %>
+                        <% selectedSubsection.grades.forEach(function(grade) { %>
+                        <label class="list-group-item mb-0">
+                            <input type="radio" name="selectedGrade" value="<%= grade.id %>">
+                            <%= grade.name %>: <%= grade.score %> / <%= grade.max_score %>
+                        </label>
+                        <% }); %>
+                    <% } %>
+                    </div>
+                    <button type="submit" name="action" value="deleteGrade" class="btn btn-outline-danger btn-block">Delete</button>
+                </form>
+            </div>
+
+            <!-- Right: gradeNameTextField, maxPointsTextField, actualPointsTextField, addGradeButton, clearFieldsButton -->
+            <div class="col-md-4">
+                <form action="/courses/<%= course.id %>/grades" method="POST">
+                    <input type="hidden" name="subsectionId" value="<%= selectedSubsection ? selectedSubsection.id : '' %>">
+                    <div class="form-group">
+                        <label for="gradeName">Grade Name:</label>
+                        <input type="text" class="form-control" id="gradeName" name="gradeName" value="<%= grade.name %>">
+                    </div>
+                    <div class="form-group">
+                        <label for="maxPoints">Max Points:</label>
+                        <input type="text" inputmode="numeric" class="form-control" id="maxPoints" name="maxPoints" value="<%= grade.maxPoints %>" placeholder="e.g. 100">
+                    </div>
+                    <div class="form-group">
+                        <label for="actualPoints">Actual Points:</label>
+                        <input type="text" inputmode="decimal" class="form-control" id="actualPoints" name="actualPoints" value="<%= grade.actualPoints %>" placeholder="e.g. 87.5">
+                    </div>
+                    <button type="submit" name="action" value="addGrade" class="btn btn-primary">Add</button>
+                    <!-- Clear reloads the page with empty fields (a reset button would restore the last submitted values) -->
+                    <a href="/courses/<%= course.id %>/grades<%= selectedSubsection ? '?subsectionId=' + selectedSubsection.id : '' %>" class="btn btn-secondary">Clear</a>
+                </form>
+            </div>
+        </div>
+    </div>
+</body>
+</html>
